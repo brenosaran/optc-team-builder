@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm --version)",
+      "Bash(npx:*)",
+      "Bash(npm init:*)",
+      "Bash(npm install:*)",
+      "Bash(powershell -Command \"New-Item -ItemType Junction -Path 'C:\\\\optc' -Target 'C:\\\\Users\\\\breno\\\\OneDrive\\\\Documentos\\\\EstudoPython\\\\OPTC' -ErrorAction SilentlyContinue; Test-Path 'C:\\\\optc'\")",
+      "Read(//c/optc/node_modules/.bin/**)",
+      "Read(//c/optc/node_modules/next/dist/**)",
+      "Bash(node_modules/.bin/next build:*)",
+      "Bash(curl -s http://localhost:3000/api/units)",
+      "Bash(node -e \":*)",
+      "Bash(node:*)"
+    ]
+  }
+}
