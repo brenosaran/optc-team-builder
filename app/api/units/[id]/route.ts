@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getUnits, getDetails } from "@/lib/optcData";
+import { getUnits, getDetails, getDrops } from "@/lib/optcData";
 
 export async function GET(
   _req: Request,
@@ -11,5 +11,6 @@ export async function GET(
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
   const detail = getDetails()[id] ?? {};
-  return NextResponse.json({ unit, detail });
+  const dropLocation = getDrops()[id] ?? null;
+  return NextResponse.json({ unit, detail, dropLocation });
 }

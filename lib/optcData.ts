@@ -36,9 +36,12 @@ export interface UnitDetail {
 export type UnitsMap = Record<string, Unit>;
 export type DetailsMap = Record<string, UnitDetail>;
 
+export type DropsMap = Record<string, string>;
+
 // Module-level cache so the files are read only once per server lifetime
-let unitsCache: UnitsMap | null = null;
+let unitsCache:   UnitsMap   | null = null;
 let detailsCache: DetailsMap | null = null;
+let dropsCache:   DropsMap   | null = null;
 
 function readJson<T>(filename: string): T {
   const filePath = path.join(process.cwd(), "data", filename);
@@ -58,6 +61,13 @@ export function getDetails(): DetailsMap {
     detailsCache = readJson<DetailsMap>("details.json");
   }
   return detailsCache;
+}
+
+export function getDrops(): DropsMap {
+  if (!dropsCache) {
+    dropsCache = readJson<DropsMap>("drops.json");
+  }
+  return dropsCache;
 }
 
 export function getUnitsList(): Unit[] {

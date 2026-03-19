@@ -1,5 +1,6 @@
-import { getDetails, getUnits } from "./optcData";
+import { getDetails, getUnits, getDrops } from "./optcData";
 import type { Unit } from "./optcData";
+import { buildCaptainContext, computeSynergyScore } from "./synergyScore";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Mechanic search-term dictionary
@@ -307,52 +308,18 @@ export function findCounters({ boxIds, requirements }: FilterRequest): MatchResu
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * Keywords present in unit names that signal a farmable event/mode origin.
- * This dataset doesn't use these keywords widely, so we also fall back to a
- * cost/stars heuristic (see isFarmable below).
- */
-const FARMABLE_NAME_KEYWORDS = [
-  "Clash!!",
-  "Arena",
-  "Colosseum",
-  "Treasure Map",
-  "Pirate Rumble",
-  "Ambush",
-  "Event",
-];
-
-const FARMABLE_STARS = new Set(["1", "2", "3", "4", "5", "5+"]);
-
-/**
- * A unit is "farmable" when:
- *   a) Its name contains one of the known event-mode keywords, OR
- *   b) It is a regular (non-Dual) unit with stars ≤ 5 and cost ≤ 35.
- *      (Legends are typically cost 55+; Dual chars have compound IDs.)
+ * A unit is "farmable" when it has a known drop location in drops.json
+ * (sourced from the official optc-db drops database).
+ * Dual/VS sub-characters (compound IDs like "1983-1") are excluded.
  */
 function isFarmable(unit: Unit): boolean {
-  if (!unit.cost || !unit.stars) return false;
   if (unit.id.includes("-")) return false; // Dual/VS sub-character
-
-  // Keyword check first (fast, most accurate when present)
-  if (FARMABLE_NAME_KEYWORDS.some((kw) => unit.name.includes(kw))) return true;
-
-  // Cost/stars heuristic fallback
-  return FARMABLE_STARS.has(unit.stars) && unit.cost <= 35;
+  return !!getDrops()[unit.id];
 }
 
-/** Heuristic drop-location label (exact source unavailable in this dataset). */
+/** Official drop location from drops.json, or fallback label. */
 function dropLocationLabel(unit: Unit): string {
-  // Check known keywords first
-  for (const kw of FARMABLE_NAME_KEYWORDS) {
-    if (unit.name.includes(kw)) return kw;
-  }
-  const s = parseInt(unit.stars ?? "0", 10);
-  const c = unit.cost ?? 0;
-  if (s <= 2) return "Aventura";
-  if (s <= 3) return "Missão";
-  if (s <= 4 && c <= 15) return "Missão Especial";
-  if (s <= 4) return "Evento";
-  return "Colosseum / Evento";
+  return getDrops()[unit.id] ?? "Rare Recruit / Tavern Only";
 }
 
 /** Human-readable justification for a matched clause. */
@@ -376,11 +343,15 @@ export interface FarmSuggestion {
   tier:                 Tier;
   justifications:       string[];
   dropLocation:         string;
+  /** Synergy score relative to the current captain (0 = no captain or no match). */
+  synergyScore:         number;
 }
 
 export interface FarmRequest {
   boxIds:       string[];
   requirements: Requirement[];
+  /** ID of the captain currently in the team (slot 0), if any. */
+  captainId?:   string;
 }
 
 /**
@@ -390,10 +361,12 @@ export interface FarmRequest {
 export function findFarmSuggestions({
   boxIds,
   requirements,
+  captainId,
 }: FarmRequest): FarmSuggestion[] {
-  const details = getDetails();
-  const units   = getUnits();
-  const boxSet  = new Set(boxIds);
+  const details    = getDetails();
+  const units      = getUnits();
+  const boxSet     = new Set(boxIds);
+  const captainCtx = captainId ? buildCaptainContext(captainId) : null;
 
   const results: FarmSuggestion[] = [];
 
@@ -426,6 +399,7 @@ export function findFarmSuggestions({
       justifications.push(buildJustification(requirements[m.reqIndex].mechanic, m.bestClause, m.tier));
     }
 
+    const synergyScore = captainCtx ? computeSynergyScore(unit, captainCtx) : 0;
     results.push({
       unit,
       matchedRequirements: matches.map((m) => m.reqIndex),
@@ -434,13 +408,15 @@ export function findFarmSuggestions({
       tier: unitTier,
       justifications,
       dropLocation: dropLocationLabel(unit),
+      synergyScore,
     });
   }
 
-  // Sort: best tier first, then highest ID (most recent)
+  // Sort: Tier (S→A→B) → synergyScore desc → ID desc
   results.sort((a, b) => {
     const td = TIER_RANK[b.tier] - TIER_RANK[a.tier];
     if (td !== 0) return td;
+    if (b.synergyScore !== a.synergyScore) return b.synergyScore - a.synergyScore;
     return parseInt(b.unit.id, 10) - parseInt(a.unit.id, 10);
   });
 

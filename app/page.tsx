@@ -53,6 +53,7 @@ interface FarmSuggestion {
   tier: "S" | "A" | "B";
   justifications: string[];
   dropLocation: string;
+  synergyScore: number;
 }
 
 const TIER_BADGE: Record<string, { className: string }> = {
@@ -62,9 +63,9 @@ const TIER_BADGE: Record<string, { className: string }> = {
 };
 
 const SOURCE_BADGES: Record<string, { label: string; className: string }> = {
-  special: { label: "SPEC", className: "bg-blue-600 text-white" },
-  captain: { label: "CAPT", className: "bg-yellow-500 text-gray-900" },
-  sailor:  { label: "SAIL", className: "bg-green-600 text-white" },
+  special: { label: "SPEC", className: "bg-orange-500 text-white" },
+  captain: { label: "CAPT", className: "bg-green-600 text-white" },
+  sailor:  { label: "SAIL", className: "bg-teal-600 text-white" },
 };
 
 function thumbnailUrl(id: string): string {
@@ -278,6 +279,8 @@ export default function Home() {
         turns: Number(r.turns) || 0,
       }));
 
+      const captainId = team[0] ?? undefined;
+
       const [filterRes, farmRes] = await Promise.all([
         fetch("/api/filter", {
           method: "POST",
@@ -287,7 +290,7 @@ export default function Home() {
         fetch("/api/farm-suggestions", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ boxIds, requirements: reqs }),
+          body: JSON.stringify({ boxIds, requirements: reqs, captainId }),
         }),
       ]);
 
@@ -693,6 +696,11 @@ export default function Home() {
                               >
                                 Tier {s.tier}
                               </span>
+                              {s.synergyScore >= 10 && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-green-600 text-white shrink-0">
+                                  🔥 Ótima Sinergia
+                                </span>
+                              )}
                               <p className="text-sm font-semibold text-white leading-tight truncate">
                                 {s.unit.name}
                               </p>
@@ -701,9 +709,13 @@ export default function Home() {
                               #{s.unit.id} · ★{s.unit.stars} · Cost {s.unit.cost}
                             </p>
                           </div>
-                          {/* Drop location badge */}
-                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-800 text-emerald-300 shrink-0 whitespace-nowrap">
-                            {s.dropLocation}
+                          {/* Farmable / location badge */}
+                          <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0 whitespace-nowrap ${
+                            s.dropLocation === "Rare Recruit / Tavern Only"
+                              ? "bg-orange-600 text-white"
+                              : "bg-blue-600 text-white"
+                          }`}>
+                            {s.dropLocation === "Rare Recruit / Tavern Only" ? "⭐ Rare Recruit" : "✦ Farmable"}
                           </span>
                         </div>
 
@@ -718,6 +730,15 @@ export default function Home() {
                             <li className="text-xs text-yellow-400">⚠️ Counter condicional</li>
                           )}
                         </ul>
+
+                        {/* Official drop location */}
+                        <p className={`mt-1.5 text-[11px] font-medium leading-tight ${
+                          s.dropLocation === "Rare Recruit / Tavern Only"
+                            ? "text-orange-400"
+                            : "text-blue-300"
+                        }`}>
+                          📍 Farmable em: {s.dropLocation}
+                        </p>
 
                         {/* Source badges */}
                         <div className="flex gap-1 mt-1.5 flex-wrap">
@@ -839,18 +860,35 @@ export default function Home() {
                 .map((unit) => {
                   const match = matchMap.get(unit.id);
                   const isCounter = !!match && match.reqs.length > 0;
+                  const captainUnit = team[0] ? boxMap.get(team[0]) : undefined;
+                  const captainClasses: string[] = captainUnit
+                    ? Array.isArray(captainUnit.class) ? captainUnit.class : [captainUnit.class]
+                    : [];
+                  const unitClasses: string[] = Array.isArray(unit.class) ? unit.class : [unit.class];
+                  const hasPickerSynergy = !!captainUnit && (
+                    unit.type === captainUnit.type ||
+                    unitClasses.some((c) => captainClasses.includes(c))
+                  );
+
                   return (
                     <button
                       key={unit.id}
                       onClick={() => {
-                        setSlot(pickingSlot, unit.id);
+                        setSlot(pickingSlot!, unit.id);
                         setPickingSlot(null);
                       }}
                       className="w-full flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-700 transition-colors text-left"
                     >
                       <UnitAvatar unit={unit} size="sm" />
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-white truncate">{unit.name}</p>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <p className="text-sm font-medium text-white truncate">{unit.name}</p>
+                          {hasPickerSynergy && (
+                            <span className="text-[8px] font-bold px-1 py-px rounded-full bg-green-700 text-white shrink-0">
+                              🔥
+                            </span>
+                          )}
+                        </div>
                         <p className="text-xs text-gray-400">
                           {unit.type} · ★{unit.stars}
                         </p>

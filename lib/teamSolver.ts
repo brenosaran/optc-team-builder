@@ -1,4 +1,5 @@
 import { getDetails, getUnits } from "./optcData";
+import { buildCaptainContext, computeSynergyScore } from "./synergyScore";
 
 function flattenAbility(ability: unknown): string {
   if (typeof ability === "string") return ability;
@@ -17,21 +18,7 @@ function parseCaptainMultiplier(raw: unknown): number {
   const matches = [...text.matchAll(/(\d+\.?\d*)x/gi)];
   if (matches.length > 0) return Math.max(...matches.map((m) => parseFloat(m[1])));
   if (/doubles/i.test(text)) return 2;
-  return 1; // has captain text but no explicit multiplier
-}
-
-function hasSynergy(id: string): boolean {
-  const detail = getDetails()[id];
-  if (!detail) return false;
-  const text = [
-    flattenAbility(detail.captain as unknown),
-    flattenAbility(detail.special as unknown),
-    flattenAbility(detail.sailor?.base ?? ""),
-    flattenAbility(detail.sailor?.level1 ?? ""),
-  ]
-    .join(" ")
-    .toLowerCase();
-  return /\borb\s+boost\b|\borbs?\s+beneficial\b|\batk\s+boost\b/i.test(text);
+  return 1;
 }
 
 function findBestCaptain(
@@ -73,7 +60,7 @@ export interface TeamSuggestion {
 
 export interface SuggestRequest {
   boxIds: string[];
-  /** Counter IDs sorted by match quality (best first) */
+  /** Counter IDs sorted by match quality (best first); used to prioritise counters */
   counterIds: string[];
   /** Current team state — null slots are the ones the AI will fill */
   currentTeam: (string | null)[];
@@ -84,7 +71,6 @@ export function suggestTeam({
   counterIds,
   currentTeam,
 }: SuggestRequest): TeamSuggestion {
-  // Pad/trim currentTeam to exactly 6 slots
   const base: (string | null)[] = Array(6)
     .fill(null)
     .map((_, i) => currentTeam[i] ?? null);
@@ -92,14 +78,13 @@ export function suggestTeam({
   const result = [...base];
   const used = new Set<string>(base.filter((id): id is string => id !== null));
 
-  // Mutable queue of empty slot indices to fill
   const emptySlots: number[] = result
     .map((v, i) => (v === null ? i : -1))
     .filter((i) => i !== -1);
 
   let captainMultiplier = 0;
 
-  // If captain slot (0) is already filled, get its multiplier
+  // If captain slot (0) is already filled, read its multiplier
   if (result[0] !== null) {
     const detail = getDetails()[result[0]];
     if (detail?.captain) {
@@ -107,7 +92,7 @@ export function suggestTeam({
     }
   }
 
-  // If captain slot is empty and is next in queue, fill it with best captain
+  // If captain slot is empty and first in queue, fill with best captain
   if (result[0] === null && emptySlots[0] === 0) {
     const available = boxIds.filter((id) => !used.has(id));
     const best = findBestCaptain(available);
@@ -115,37 +100,58 @@ export function suggestTeam({
       result[0] = best.id;
       used.add(best.id);
       captainMultiplier = best.multiplier;
-      emptySlots.shift(); // remove slot 0
+      emptySlots.shift();
     }
   }
 
-  /** Fill the next available empty slot with id, if any remain */
-  const tryAdd = (id: string): boolean => {
-    if (used.has(id) || emptySlots.length === 0) return false;
-    const slotIdx = emptySlots.shift()!;
-    result[slotIdx] = id;
-    used.add(id);
-    return true;
+  if (emptySlots.length === 0) return { team: result, captainMultiplier };
+
+  // ── Build synergy context from the resolved captain ──────────────────────
+  const captainId = result[0];
+  const captainCtx = captainId ? buildCaptainContext(captainId) : null;
+  const units = getUnits();
+
+  const synergyOf = (id: string): number => {
+    if (!captainCtx) return 0;
+    const unit = units[id];
+    return unit ? computeSynergyScore(unit, captainCtx) : 0;
   };
 
-  // Step B: counters first
-  for (const id of counterIds) {
-    if (emptySlots.length === 0) break;
-    tryAdd(id);
+  // ── Score and rank all available box units ────────────────────────────────
+  // Counter rank: lower index in counterIds = better counter (0-based position bonus)
+  const counterRank = new Map<string, number>(
+    counterIds.map((id, idx) => [id, counterIds.length - idx])
+  );
+
+  interface Candidate {
+    id: string;
+    counterRank: number;  // 0 = not a counter
+    synergy: number;
+    numericId: number;
   }
 
-  // Step C: synergy units
-  if (emptySlots.length > 0) {
-    for (const id of boxIds) {
-      if (emptySlots.length === 0) break;
-      if (!used.has(id) && hasSynergy(id)) tryAdd(id);
-    }
-  }
+  const candidates: Candidate[] = boxIds
+    .filter((id) => !used.has(id))
+    .map((id) => ({
+      id,
+      counterRank: counterRank.get(id) ?? 0,
+      synergy: synergyOf(id),
+      numericId: parseInt(id, 10) || 0,
+    }));
 
-  // Fill any remaining slots with whatever is left in the box
-  for (const id of boxIds) {
+  // Sort: counters first (by rank desc) → synergy desc → recency desc
+  candidates.sort((a, b) => {
+    if (b.counterRank !== a.counterRank) return b.counterRank - a.counterRank;
+    if (b.synergy !== a.synergy)         return b.synergy - a.synergy;
+    return b.numericId - a.numericId;
+  });
+
+  // Fill empty slots in order
+  for (const c of candidates) {
     if (emptySlots.length === 0) break;
-    if (!used.has(id)) tryAdd(id);
+    const slotIdx = emptySlots.shift()!;
+    result[slotIdx] = c.id;
+    used.add(c.id);
   }
 
   return { team: result, captainMultiplier };

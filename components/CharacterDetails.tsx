@@ -88,6 +88,19 @@ function UnitImage({ unit, bg }: { unit: Unit; bg: string }) {
 interface DetailData {
   unit: Unit;
   detail: UnitDetail;
+  dropLocation: string | null;
+}
+
+const FARMABLE_CATEGORIES = new Set([
+  "Story Island", "Booster and Evolver Island", "Rookie Mission", "Fortnight",
+  "Pirate King Adventure", "Raid", "Coliseum", "Arena", "Treasure Map",
+  "Ambush", "Kizuna Clash", "Pirate Rumble", "Training Forest",
+]);
+
+function isFarmableLocation(loc: string | null): boolean {
+  if (!loc) return false;
+  const cat = loc.split(" | ")[1]?.split(" (")[0];
+  return FARMABLE_CATEGORIES.has(cat ?? "");
 }
 
 interface Props {
@@ -169,6 +182,28 @@ export default function CharacterDetails({
                 <p className="text-white/60 text-xs mt-0.5">
                   ★ {data.unit.stars} · Cost {data.unit.cost}
                 </p>
+
+                {/* Farm location */}
+                <div className="mt-2 flex flex-col gap-1">
+                  {isFarmableLocation(data.dropLocation) ? (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500 text-white w-fit">
+                      ✦ Farmable
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-500 text-white w-fit">
+                      ⭐ Rare Recruit
+                    </span>
+                  )}
+                  {data.dropLocation ? (
+                    <p className="text-white/70 text-[11px] leading-tight">
+                      📍 {data.dropLocation}
+                    </p>
+                  ) : (
+                    <p className="text-white/50 text-[11px] leading-tight">
+                      📍 Rare Recruit / Tavern Only
+                    </p>
+                  )}
+                </div>
               </div>
             </div>
 
